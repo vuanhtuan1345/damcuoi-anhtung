@@ -210,25 +210,41 @@ a { color: inherit; }
 .lb-close { width: 48px; height: 48px; border-radius: 50%; }
 .lb-close:hover { background: rgba(255, 255, 255, .1); }
 
+/* Băng chuyền 3 ảnh (trước, đang xem, sau): kéo cả băng theo ngón tay để ảnh bên cạnh trượt vào */
 .lb-stage {
   position: relative;
   min-height: 0;
-  display: grid;
-  place-items: center;
   overflow: hidden;
   touch-action: pan-y pinch-zoom;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
-.lb-img {
-  position: absolute;
-  inset: 0;
+.lb-track { position: absolute; inset: 0; will-change: transform; }
+.lb-slide { position: absolute; inset: 0; }
+.lb-slide img {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  transition: transform .22s ease-out;
+  -webkit-user-drag: none;
 }
-.lb-img.dragging { transition: none; }
+.lb-swipe-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  translate: -50% 0;
+  margin: 0;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, .6);
+  color: #fff;
+  font-size: 14px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .35s;
+}
+.lb-swipe-hint.show { opacity: 1; }
 /* Nút ảnh trước/sau: mờ để không che ảnh, có nền tối nhẹ để vẫn thấy trên ảnh sáng */
 .lb .lb-nav {
   position: absolute;
