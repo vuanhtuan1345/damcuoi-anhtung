@@ -229,20 +229,35 @@ a { color: inherit; }
   transition: transform .22s ease-out;
 }
 .lb-img.dragging { transition: none; }
-.lb-nav {
+/* Nút ảnh trước/sau: mờ để không che ảnh, có nền tối nhẹ để vẫn thấy trên ảnh sáng */
+.lb .lb-nav {
   position: absolute;
   top: 50%;
   translate: 0 -50%;
-  width: 56px;
-  height: 96px;
-  opacity: .75;
-  display: none !important;
+  width: 52px;
+  height: 88px;
+  opacity: .6;
+  -webkit-tap-highlight-color: transparent;
 }
-.lb-nav:hover { opacity: 1; }
+.lb-nav::before {
+  content: "";
+  position: absolute;
+  inset: 20px 6px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, .38);
+}
+.lb-nav svg { position: relative; width: 24px; height: 24px; }
+.lb-nav:active { opacity: .95; }
 .lb-nav[disabled] { visibility: hidden; }
-.lb-prev { left: 4px; }
-.lb-next { right: 4px; }
-@media (hover: hover) and (pointer: fine) { .lb-nav { display: grid !important; } }
+.lb-prev { left: 2px; }
+.lb-next { right: 2px; }
+@media (hover: hover) and (pointer: fine) {
+  .lb .lb-nav { width: 64px; height: 104px; opacity: .7; }
+  .lb-nav::before { inset: 22px 8px; }
+  .lb-nav svg { width: 28px; height: 28px; }
+  .lb-nav:hover { opacity: 1; }
+}
+.lb.bare .lb-nav { visibility: hidden; }
 
 .lb-bar { padding: 12px 16px max(16px, env(safe-area-inset-bottom)); }
 .lb-actions {
@@ -264,11 +279,18 @@ a { color: inherit; }
   text-decoration: none;
   white-space: nowrap;
 }
-.btn-dl { background: var(--do); color: #fff; }
-.btn-dl:hover { background: var(--do-dam); }
-.btn-size { font-weight: 400; opacity: .8; }
+/* --p (0–1): tiến độ tải ảnh gốc, tô đậm dần từ trái sang khi đang tải */
+.btn-dl {
+  --p: 0;
+  background: linear-gradient(90deg, var(--do-dam) calc(var(--p) * 100%), var(--do) 0);
+  color: #fff;
+}
+.btn-size { font-weight: 400; opacity: .8; font-variant-numeric: tabular-nums; }
 .btn-drive { color: #fff; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .45); }
-.btn-drive:hover { box-shadow: inset 0 0 0 1px #fff; }
+@media (hover: hover) {
+  .btn-dl:hover { background: var(--do-dam); }
+  .btn-drive:hover { box-shadow: inset 0 0 0 1px #fff; }
+}
 .btn[aria-disabled="true"] { opacity: .4; pointer-events: none; }
 .lb :focus-visible { outline-color: #fff; }
 .lb-hint {

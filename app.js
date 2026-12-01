@@ -11,6 +11,7 @@
   const elCount = $(".lb-count", lb);
   const elTime = $(".lb-time", lb);
   const btnDl = $(".btn-dl", lb);
+  const btnLabel = $(".btn-label", lb);
   const btnSize = $(".btn-size", lb);
   const btnDrive = $(".btn-drive", lb);
   const btnPrev = $(".lb-prev", lb);
@@ -28,15 +29,86 @@
   let pushed = false;     // lightbox mở bằng pushState: đóng thì history.back()
   let lastFocus = null;
 
-  // Hướng dẫn lưu ảnh theo loại máy
+  // Link tải (bấm link): Drive trả file gốc. Drive chặn trang khác đọc link này bằng fetch,
+  // nên nút Lưu vào Ảnh đọc bản gốc qua lh3 "=d" (cho phép CORS, đúng từng byte file gốc).
+  const dlUrl = (id) => "https://drive.usercontent.google.com/download?id=" + encodeURIComponent(id) + "&export=download";
+  const rawUrl = (id) => "https://lh3.googleusercontent.com/d/" + encodeURIComponent(id) + "=d";
+
+  // iPhone/iPad: tải ảnh gốc vào trang rồi mở bảng Chia sẻ, chọn "Lưu hình ảnh" là vào thẳng app Ảnh.
+  // Android và máy tính: tải file như bình thường (Android tự hiện ảnh trong Thư viện, album Download).
   const ua = navigator.userAgent;
   const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const isAndroid = /Android/i.test(ua);
-  hint.textContent = isIOS
-    ? "Trên iPhone, ảnh tải về nằm trong app Tệp, mục Tải về. Mở ảnh đó, bấm Chia sẻ rồi chọn Lưu hình ảnh để đưa vào app Ảnh."
-    : isAndroid
-      ? "Ảnh tải về nằm trong thư mục Tải xuống (Download) của máy."
-      : "";
+  const canShareFiles = (() => {
+    try {
+      return !!(navigator.share && navigator.canShare &&
+        navigator.canShare({ files: [new File([new Blob(["x"])], "x.jpg", { type: "image/jpeg" })] }));
+    } catch (e) { return false; }
+  })();
+  const saveToPhotos = isIOS && canShareFiles;
+  hint.textContent = saveToPhotos
+    ? "Bấm Lưu vào Ảnh, chờ tải xong rồi chọn Lưu hình ảnh. Ảnh gốc giữ nguyên chất lượng và ngày chụp."
+    : isIOS
+      ? "Trên iPhone, ảnh tải về nằm trong app Tệp, mục Tải về. Mở ảnh đó, bấm Chia sẻ rồi chọn Lưu hình ảnh để đưa vào app Ảnh."
+      : isAndroid
+        ? "Ảnh tải về nằm trong thư mục Download và hiện luôn trong Thư viện ảnh của máy."
+        : "";
+
+  let job = null;   // ảnh gốc của nút Lưu vào Ảnh: { i, ctrl, file, failed }
+  const SAVE_TEXT = {
+    idle: "Lưu vào Ảnh",
+    loading: "Đang tải ảnh gốc",
+    ready: "Bấm để lưu vào Ảnh",
+    error: "Tải file gốc về app Tệp",   // không lấy được để lưu thẳng: nút thành link tải thường
+  };
+  function setSave(state, pct) {
+    btnDl.dataset.state = state;
+    btnDl.style.setProperty("--p", state === "loading" ? pct || 0 : 0);
+    btnLabel.textContent = SAVE_TEXT[state];
+    btnSize.textContent = state === "loading" ? Math.round((pct || 0) * 100) + "%" : state === "idle" ? fmtMB(P[cur].mb) : "";
+  }
+  async function share(j) {
+    try {
+      await navigator.share({ files: [j.file] });
+      if (cur === j.i) setSave("idle");
+    } catch (err) {
+      // NotAllowedError: tải lâu quá nên iPhone cần thêm một lần bấm; AbortError: người dùng đóng bảng Chia sẻ
+      if (cur === j.i) setSave(err && err.name === "NotAllowedError" ? "ready" : "idle");
+    }
+  }
+  btnDl.addEventListener("click", (e) => {
+    if (!saveToPhotos || !P[cur] || !P[cur].id) return;   // các máy khác: link tải bình thường
+    const i = cur;
+    if (job && job.i === i && job.failed) return;         // đã lỗi: để link tải file thường chạy
+    e.preventDefault();
+    if (job && job.i === i) { if (job.file) share(job); return; }
+    if (job) job.ctrl.abort();
+    const j = job = { i, ctrl: new AbortController(), file: null, failed: false };
+    setSave("loading", 0);
+    (async () => {
+      try {
+        const res = await fetch(rawUrl(P[i].id), { signal: j.ctrl.signal });
+        if (!res.ok || !res.body) throw new Error("HTTP " + res.status);
+        const total = +res.headers.get("Content-Length") || P[i].mb * 1048576;
+        const reader = res.body.getReader();
+        const parts = [];
+        let got = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          parts.push(value);
+          got += value.length;
+          if (cur === i && job === j) setSave("loading", Math.min(got / total, 1));
+        }
+        j.file = new File(parts, P[i].f, { type: "image/jpeg" });
+        if (cur === i && job === j) share(j);
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+        j.failed = true;
+        if (cur === i && job === j) setSave("error");
+      }
+    })();
+  });
 
   function preload(i) {
     if (i >= 0 && i < N) new Image().src = "img/v/" + P[i].f;
@@ -60,14 +132,22 @@
     elTime.textContent = (DAYS[p.d] ? DAYS[p.d] + " lúc " : "") + p.t;
 
     if (p.id) {
-      btnDl.href = "https://drive.usercontent.google.com/download?id=" + encodeURIComponent(p.id) + "&export=download";
+      btnDl.href = dlUrl(p.id);
       btnDrive.href = "https://drive.google.com/file/d/" + encodeURIComponent(p.id) + "/view";
       btnDl.removeAttribute("aria-disabled");
       btnDrive.removeAttribute("aria-disabled");
-      btnSize.textContent = fmtMB(p.mb);
+      if (saveToPhotos) {
+        // chuyển sang ảnh khác thì bỏ lượt tải ảnh gốc của ảnh trước
+        if (job && job.i !== i) { job.ctrl.abort(); job = null; }
+        setSave(!job ? "idle" : job.failed ? "error" : job.file ? "idle" : "loading", 0);
+      } else {
+        btnLabel.textContent = "Tải ảnh gốc";
+        btnSize.textContent = fmtMB(p.mb);
+      }
     } else {
       btnDl.removeAttribute("href");
       btnDrive.removeAttribute("href");
+      btnLabel.textContent = "Tải ảnh gốc";
       btnDl.setAttribute("aria-disabled", "true");
       btnDrive.setAttribute("aria-disabled", "true");
       btnSize.textContent = "chưa có link";
@@ -97,6 +177,7 @@
     lb.hidden = true;
     document.documentElement.style.overflow = "";
     pushed = false;
+    if (job && !job.file) { job.ctrl.abort(); job = null; }
     const t = tiles[cur];
     if (t) {
       const r = t.getBoundingClientRect();
@@ -126,8 +207,9 @@
   });
 
   btnClose.addEventListener("click", close);
-  btnPrev.addEventListener("click", () => step(-1));
-  btnNext.addEventListener("click", () => step(1));
+  // bỏ qua cú "click" mà một số máy phát ra ngay sau khi vuốt bắt đầu trên nút
+  btnPrev.addEventListener("click", () => { if (Date.now() - lastSwipe > 400) step(-1); });
+  btnNext.addEventListener("click", () => { if (Date.now() - lastSwipe > 400) step(1); });
 
   document.addEventListener("keydown", (e) => {
     if (lb.hidden) return;
@@ -145,10 +227,11 @@
   });
 
   // Vuốt trái/phải để chuyển ảnh, chạm nhẹ để ẩn/hiện nút
-  let sx = null, sy = 0, dx = 0, horiz = false;
+  // (trên điện thoại được bắt đầu vuốt ngay trên nút ‹ › vì hai nút nằm sát mép, đúng chỗ ngón tay hay đặt)
+  let sx = null, sy = 0, dx = 0, horiz = false, lastSwipe = 0;
   const zoomed = () => window.visualViewport && window.visualViewport.scale > 1.01;
   stage.addEventListener("pointerdown", (e) => {
-    if (!e.isPrimary || (e.pointerType === "mouse" && e.button !== 0) || e.target.closest("button") || zoomed()) { sx = null; return; }
+    if (!e.isPrimary || (e.pointerType === "mouse" && (e.button !== 0 || e.target.closest("button"))) || zoomed()) { sx = null; return; }
     sx = e.clientX; sy = e.clientY; dx = 0; horiz = false;
   });
   stage.addEventListener("pointermove", (e) => {
@@ -169,7 +252,7 @@
     const moved = Math.abs(dx);
     sx = null;
     if (e.type === "pointercancel") return;
-    if (horiz && moved > 50) step(dx < 0 ? 1 : -1);
+    if (horiz && moved > 50) { lastSwipe = Date.now(); step(dx < 0 ? 1 : -1); }
     else if (moved < 6 && e.pointerType !== "mouse" && !e.target.closest("button")) lb.classList.toggle("bare");
   };
   stage.addEventListener("pointerup", endDrag);
